@@ -1,0 +1,16 @@
+{
+	"Version": "2012-10-17",
+	"Statement": [
+		{
+			"Sid": "ConsumeImageProcessingQueue",
+			"Effect": "Allow",
+			"Action": [
+				"sqs:ReceiveMessage",
+				"sqs:DeleteMessage",
+				"sqs:GetQueueAttributes",
+				"sqs:ChangeMessageVisibility"
+			],
+			"Resource": "arn:aws:sqs:eu-north-1:ACC-ID:QUEUE_NAME"
+		}
+	]
+}
