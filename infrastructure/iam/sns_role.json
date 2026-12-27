@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SaveImageMetadata",
+      "Effect": "Allow",
+      "Action": "dynamodb:PutItem",
+      "Resource": "YOUR_DYNAMODB_TABLE_ARN"
+    },
+    {
+      "Sid": "PublishCompletionNotification",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "YOUR_SNS_TOPIC_ARN"
+    }
+  ]
+}

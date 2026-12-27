@@ -1,101 +1,75 @@
-import json
-import logging
-import os
-from io import BytesIO
-from urllib.parse import unquote_plus
 
+import os
+import io
 import boto3
 from PIL import Image, ImageDraw, ImageFont
 
-logger = logging.getLogger()
-logger.setLevel(logging.INFO)
-
 s3 = boto3.client("s3")
 
-DESTINATION_BUCKET = os.environ.get("DESTINATION_BUCKET", "test-destination-bucket")
-MAX_IMAGE_SIZE = (800, 800)
-WATERMARK_TEXT = "MANARA PROJECT"
+DESTINATION_BUCKET = os.environ["DESTINATION_BUCKET"]
 
 
-def process_image(image_bytes: bytes) -> bytes:
-    """Resize an image, add a watermark, and return JPEG bytes."""
-    with Image.open(BytesIO(image_bytes)) as original:
-        image = original.convert("RGB")
-        image.thumbnail(MAX_IMAGE_SIZE)
+def process_image(image_bytes):
+    image = Image.open(io.BytesIO(image_bytes))
+    image = image.convert("RGB")
 
-        draw = ImageDraw.Draw(image)
-        font = ImageFont.load_default()
+    image.thumbnail((800, 800))
 
-        # Add a dark background behind the watermark for readability.
-        left, top, right, bottom = draw.textbbox(
-            (10, 10), WATERMARK_TEXT, font=font
-        )
-        padding = 5
-        draw.rectangle(
-            (
-                left - padding,
-                top - padding,
-                right + padding,
-                bottom + padding,
-            ),
-            fill=(0, 0, 0),
-        )
-        draw.text(
-            (10, 10),
-            WATERMARK_TEXT,
-            fill=(255, 255, 255),
-            font=font,
-        )
+    draw = ImageDraw.Draw(image)
+    watermark = "MANARA PROJECT"
 
-        output = BytesIO()
-        image.save(output, format="JPEG", quality=85)
-        return output.getvalue()
+    font = ImageFont.load_default()
+
+    bbox = draw.textbbox((0, 0), watermark, font=font)
+    text_width = bbox[2] - bbox[0]
+    text_height = bbox[3] - bbox[1]
+
+    x = image.width - text_width - 20
+    y = image.height - text_height - 20
+
+    draw.rectangle(
+        (x - 5, y - 5, x + text_width + 5, y + text_height + 5),
+        fill=(0, 0, 0)
+    )
+
+    draw.text((x, y), watermark, fill=(255, 255, 255), font=font)
+
+    output = io.BytesIO()
+    image.save(output, format="JPEG", quality=85)
+
+    return output.getvalue(), image.width, image.height
 
 
 def lambda_handler(event, context):
-    """Process S3 object-created events delivered through SQS."""
-    for record in event.get("Records", []):
-        # SQS event source mappings wrap each message in an SQS record.
-        message = json.loads(record["body"])
+    bucket = event["bucket"]
+    key = event["key"]
 
-        # An SQS message can contain an S3 event notification.
-        for s3_record in message.get("Records", []):
-            if s3_record.get("eventSource") != "aws:s3":
-                continue
+    # Download original image
+    response = s3.get_object(
+        Bucket=bucket,
+        Key=key
+    )
 
-            source_bucket = s3_record["s3"]["bucket"]["name"]
-            source_key = unquote_plus(
-                s3_record["s3"]["object"]["key"]
-            )
+    image_bytes = response["Body"].read()
 
-            logger.info(
-                "Processing s3://%s/%s",
-                source_bucket,
-                source_key,
-            )
+    # Resize and watermark
+    processed_bytes, width, height = process_image(image_bytes)
 
-            response = s3.get_object(
-                Bucket=source_bucket,
-                Key=source_key,
-            )
-            original_bytes = response["Body"].read()
-            processed_bytes = process_image(original_bytes)
+    # Generate destination key
+    filename = key.split("/")[-1]
+    output_key = f"processed/{filename.rsplit('.', 1)[0]}.jpg"
 
-            filename = os.path.basename(source_key)
-            name, _ = os.path.splitext(filename)
-            destination_key = f"processed/{name}.jpg"
+    # Upload processed image
+    s3.put_object(
+        Bucket=DESTINATION_BUCKET,
+        Key=output_key,
+        Body=processed_bytes,
+        ContentType="image/jpeg"
+    )
 
-            s3.put_object(
-                Bucket=DESTINATION_BUCKET,
-                Key=destination_key,
-                Body=processed_bytes,
-                ContentType="image/jpeg",
-            )
-
-            logger.info(
-                "Saved processed image to s3://%s/%s",
-                DESTINATION_BUCKET,
-                destination_key,
-            )
-
-    return {"statusCode": 200, "body": "Processing completed"}
+    return {
+        "outputBucket": DESTINATION_BUCKET,
+        "outputKey": output_key,
+        "width": width,
+        "height": height
+    }

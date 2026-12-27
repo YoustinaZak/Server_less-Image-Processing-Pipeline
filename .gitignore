@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.aws/
+dist/
+build/
+.pytest_cache/
+.zip
+# Deployment artifacts
+deployment/**/*.zip
+deployment/**/PIL/
+deployment/**/pillow.libs/
+deployment/**/*.dist-info/
